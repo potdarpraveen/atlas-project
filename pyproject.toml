@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "fastapi>=0.165.0",
     "httpx>=0.28.1",
     "pandas>=3.1.1",
     "pyarrow>=26.0.1",
@@ -14,7 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
-atlas-project = "atlas_project:main"
+atlas-project = "atlas_project.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
