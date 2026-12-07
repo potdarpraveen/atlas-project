@@ -23,6 +23,25 @@ store: dict[str, DocumentOut] = {}
 ids = itertools.count(1)
 
 
+def seed_documents() -> None:
+    seed_data = (
+        ("VPN setup", "Steps for connecting to the VPN.", "markdown"),
+        ("Expense claims", "How to submit an expense claim.", "markdown"),
+    )
+    for title, text, source in seed_data:
+        document = DocumentOut(
+            id=f"doc-{next(ids)}",
+            created_at=datetime.now(UTC),
+            title=title,
+            text=text,
+            source=source,
+        )
+        store[document.id] = document
+
+
+seed_documents()
+
+
 @app.get("/documents", response_model=list[DocumentOut])
 async def list_documents(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
