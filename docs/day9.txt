@@ -1,0 +1,903 @@
+MODULE 2 · REACT AND FULL-STACK INTEGRATION
+Day 9 · Production
+front end and full-
+stack packaging
+From dev-server demo to a deployable unit: routes and
+guards, code splitting, tests that cover streams,
+accessibility for live content, and the client served with
+FastAPI from one compose file.
+5 try-it tasks · Lab 9 · A9 · Milestone 2
+
+Contents
+DAY 9 · PRODUCTION FRONT END AND PACKAGING
+01 Routing and auth
+02 Code splitting and performance
+03 Testing the front end
+04 Accessibility
+05 Build and containers
+L9 Lab 9: Ship the App
+A9 Assignment: bring a quality gate to green
+06 Atlas: full-stack v1
+M2 Milestone 2
+2 · React and Full-Stack · Day 9 · Production front end and packaging
+
+How today runs
+DAY 9 · PRODUCTION FRONT END AND PACKAGING
+01
+Learn
+A short demo, one idea at a time. Follow
+along in VS Code.
+e.g. Routes, then guards
+02
+Try
+A 5-minute task in your playground app
+after every topic.
+e.g. Five Try-it slides today
+03
+Pause
+Questions, and compare answers before
+we move on.
+e.g. Ask in chat at any time
+THEN Lab 9 and A9 reuse the code from your Try-it tasks, and the Atlas task moves it into your repo.
+3 · React and Full-Stack · Day 9 · Production front end and packaging
+
+By the end of today
+You can ship a tested, accessible, containerized full-stack
+application rather than a dev-server demo.
+DAY 9 · PRODUCTION FRONT END AND PACKAGING
+Lab 9 · hands-on
+Ship the App
+Route, guard, code-split, test and
+containerize the Atlas client, served
+behind the FastAPI service as one
+deployable unit.
+A9 · solo, graded
+Quality gate to green
+Bundle budget, accessibility audit
+(including the live streaming region) and
+test coverage.
+Rule Without changing the feature set
+Atlas Copilot
+Full-stack v1
+A routed, auth-guarded, tested, accessible
+client, served with the API from a single
+compose file.
+4 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Setup for Day 9
+SETUP · VS CODE
+DOCKER
+Engine or Desktop, with docker compose  v2.
+SCREEN READER
+NVDA on Windows or VoiceOver on macOS, for a
+quick listen.
+LIGHTHOUSE
+In Chrome DevTools: accessibility and performance.
+01 git switch main && git pull ; Day 8 PR merged
+02 cd web && npm install
+03 npm i react-router @tanstack/react-virtual
+04 npm i -D msw vitest-axe @vitest/coverage-v8
+05 npm i -D size-limit @size-limit/file
+06 docker compose version ; npm test  green
+5 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Atlas is still a dev-server demo
+It streams answers, but it is not yet something a team could run, link
+to or trust.
+ATLAS COPILOT · EVOLVING PROJECT
+Problem 1
+No addresses
+One screen. A refresh loses your place; a
+document cannot be shared as a link.
+e.g. Send a colleague “the VPN guide”
+Problem 2
+Open to anyone
+No sign-in. The API answers every request
+that reaches it.
+e.g. Anyone on the network can spend tokens
+Problem 3
+Works on my machine
+Two terminals and npm run dev . Nothing
+to deploy.
+e.g. “Which Node version do you have?”
+BY THE END Atlas full-stack v1: routed, guarded, tested, accessible, and started with one command.
+6 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Day 9: Atlas full-stack v1
+ATLAS COPILOT · EVOLVING PROJECT
+High-level instructions Guiding questions
+Add routes for documents, one document and chat; guard chat
+behind a bearer token.
+Split the bundle by route and keep it under a budget.
+Test components, hooks, pages and streams; make the live
+answer region accessible.
+Serve the built client with the API from one compose file; submit
+by PR.
+Which pages should a shared link open, and which need sign-in?
+What must load before the first screen, and what can wait?
+What should a screen-reader user hear while an answer streams?
+Which settings differ between dev and production, and when are
+they read?
+7 · React and Full-Stack · Day 9 · Production front end and packaging
+
+01
+Routing and auth
+
+Nested routes with React Router
+DAY 9 · ROUTING AND AUTH
+Layout route
+The shell renders <Outlet />  for
+its children.
+Pathless guard
+Wraps routes without adding to
+the URL.
+Catch-all
+*  for a real not-found page.
+import { createBrowserRouter, RouterProvider } from "react-router";
+const router = createBrowserRouter([
+  {
+    path: "/",
+    element: <AppShell />,              // header, nav, <Outlet />
+    errorElement: <RouteError />,
+    children: [
+      { index: true, element: <Home /> },
+      { path: "documents", element: <DocumentsPage /> },
+      { path: "documents/:docId", element: <DocumentPage /> },
+      { path: "login", element: <LoginPage /> },
+      { element: <RequireAuth />,       // a guard: no path of its own
+        children: [{ path: "chat", element: <ChatPage /> }] },
+      { path: "*", element: <NotFound /> },
+    ],
+  },
+]);
+9 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Params, search params and links
+DAY 9 · ROUTING AND AUTH
+useParams
+The :docId  part of the path.
+useSearchParams
+Optional view state: tabs, filters.
+Link
+Client-side navigation, a real <a> .
+function DocumentPage() {
+  const { docId = "" } = useParams();             // documents/:docId
+  const [search] = useSearchParams();             // ?tab=chunks
+  const tab = search.get("tab") ?? "summary";
+  const { data } = useSuspenseQuery(documentQuery(docId));
+  return (
+    <article>
+      <h1>{data.title}</h1>
+      <nav aria-label="Document sections">
+        <Link to="?tab=summary">Summary</Link>
+        <Link to="?tab=chunks">Chunks</Link>
+      </nav>
+      {tab === "chunks" ? <Chunks doc={data} /> : <Summary doc={data} />}
+    </article>
+  );
+}
+10 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Guards and protected routes
+DAY 9 · ROUTING AND AUTH
+Redirect
+No token: go to sign-in.
+Remember
+state.from  holds the target.
+replace
+Back does not return to the guard.
+export function RequireAuth() {
+  const { token } = useAuth();
+  const location = useLocation();
+  if (!token)
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  return <Outlet />;
+}
+function LoginPage() {
+  const { signIn } = useAuth();
+  const navigate = useNavigate();
+  const from = useLocation().state?.from?.pathname ?? "/";
+  const submit = async (form: Credentials) => {
+    await signIn(form);                   // stores the token
+    navigate(from, { replace: true });    // back to the target
+  };
+  return <LoginForm onSubmit={submit} />;
+}
+11 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Bearer tokens and an interceptor
+DAY 9 · ROUTING AND AUTH
+One place
+Every request gets the header.
+401
+Clear the token; go to sign-in.
+Streams too
+Plain fetch  needs it as well.
+let token: string | null = null;             // in memory
+export const setToken = (t: string | null) => { token = t; };
+api.use({
+  onRequest({ request }) {
+    if (token) request.headers.set("Authorization", `Bearer ${token}`);
+    return request;
+  },
+  onResponse({ response }) {
+    if (response.status === 401) {
+      setToken(null);
+      window.dispatchEvent(new Event("auth:expired"));   // to /login
+    }
+    return response;
+  },
+});
+// streamTransport uses plain fetch: add the same header there
+12 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Try it 1: routes and a guard
+TRY IT 1 · 5 MINUTES
+TASK
+Add routes to the playground: home, documents, one
+document and a guarded chat page with a fake sign-in.
+DONE WHEN
+Deep links work in the dev server, /chat  redirects to sign-in
+and back, and the Network tab shows the bearer header.
+PAUSE
+Why is the front-end guard not enough on its own?
+01 createBrowserRouter  with an AppShell
+02 documents/:docId  with useParams
+03 AuthProvider : a token in memory
+04 RequireAuth  and a LoginPage
+05 api.use : add the header; check Network
+13 · React and Full-Stack · Day 9 · Production front end and packaging
+
+02
+Code splitting and performance
+
+Code splitting and lazy loading
+DAY 9 · CODE SPLITTING AND PERFORMANCE
+lazy
+A route becomes its own chunk.
+Suspense
+A fallback while it downloads.
+Prefetch
+Start loading on hover or focus.
+import { lazy, Suspense } from "react";
+const ChatPage = lazy(() => import("./pages/ChatPage"));  // own chunk
+const DocumentsPage = lazy(() => import("./pages/DocumentsPage"));
+{ path: "chat", element: (
+    <Suspense fallback={<PageSkeleton />}>
+      <ChatPage />
+    </Suspense>
+  ) },
+// prefetch on intent: the chunk starts loading before the click
+const loadChat = () => import("./pages/ChatPage");
+<NavLink to="/chat" onMouseEnter={loadChat} onFocus={loadChat}>
+  Chat
+</NavLink>
+15 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Bundle budgets
+DAY 9 · CODE SPLITTING AND PERFORMANCE
+Measure
+See what is in each chunk.
+Budget
+A size limit per entry, checked
+on build.
+Fail CI
+Growth is a decision, not
+an accident.
+// package.json
+"scripts": {
+  "build": "tsc -b && vite build",
+  "size": "size-limit"
+},
+"size-limit": [
+  { "path": "dist/assets/index-*.js", "limit": "120 kB" },
+  { "path": "dist/assets/*.js", "limit": "350 kB" }
+]
+// npm run build && npm run size     fails over a limit
+// npx vite-bundle-visualizer        a treemap of every chunk
+16 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Memoization and virtualization: when they pay
+DAY 9 · CODE SPLITTING AND PERFORMANCE
+TECHNIQUE PAYS WHEN WASTED WHEN
+memo A slow child gets the same props on most renders Props change every render anyway
+useMemo Sorting or filtering thousands of items Cheap work: it adds its own cost
+useCallback A function passed to a memo  child or an effect Passed to plain DOM elements
+Virtualization Hundreds of rows, each with real markup Short lists; it also hides rows from Ctrl+F
+Code splitting Routes and heavy widgets off the first screen Tiny modules: more requests, no gain
+RULE Profile first, as on Day 7. Fix the slowest thing the Profiler shows, then measure again.
+17 · React and Full-Stack · Day 9 · Production front end and packaging
+
+A virtualized list
+DAY 9 · CODE SPLITTING AND PERFORMANCE
+Only visible rows
+A few dozen DOM nodes,
+not thousands.
+Estimated height
+Measured as rows render.
+One scroll box
+The virtualizer watches it.
+import { useVirtualizer } from "@tanstack/react-virtual";
+function ChunkList({ chunks }: { chunks: Chunk[] }) {
+  const parentRef = useRef<HTMLDivElement>(null);
+  const rows = useVirtualizer({
+    count: chunks.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 64,                // px per row, a first guess
+  });
+  return (
+    <div ref={parentRef} style={{ height: 480, overflow: "auto" }}>
+      <ul style={{ height: rows.getTotalSize(), position: "relative" }}>
+        {rows.getVirtualItems().map((v) => (
+          <li key={v.key} style={{ position: "absolute", top: v.start,
+            height: v.size, width: "100%" }}>{chunks[v.index].text}</li>
+        ))}
+      </ul></div>);
+}
+18 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Try it 2: split and measure
+TRY IT 2 · 5 MINUTES
+TASK
+Lazy-load the chat page, set a bundle budget, and virtualize
+a 10,000-row list.
+DONE WHEN
+The build shows a separate chat chunk, npm run size
+passes, and the Profiler shows a much shorter render for
+the list.
+PAUSE
+Which chunk did you expect to be largest, and was it?
+01 lazy  the chat page; Suspense  fallback
+02 npm run build : read the chunk list
+03 size-limit  budget; run npm run size
+04 Render 10,000 rows; record in the Profiler
+05 useVirtualizer ; record again
+19 · React and Full-Stack · Day 9 · Production front end and packaging
+
+03
+Testing the front end
+
+What to test, and with what
+DAY 9 · TESTING
+TEST CHECKS TOOLS ATLAS EXAMPLE
+Component Renders and responds to a user RTL, user-event ChatInput  sends on Enter
+Hook State logic without UI renderHook useChat  rolls back
+Integration Pages with router, cache and network RTL, MSW /documents  lists rows
+Streamed response Tokens in order; Stop; failure MSW, ReadableStream Partial text kept on error
+Accessibility Names, roles, axe rules vitest-axe The answer region
+21 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Integration tests with a mocked network
+DAY 9 · TESTING
+MSW
+Answers requests at the
+network layer.
+Unhandled = error
+No accidental real calls.
+renderApp
+Router, query client, a start URL.
+// test/server.ts and test/setup.ts
+export const server = setupServer(
+  http.get("/api/documents", () =>
+    HttpResponse.json([{ id: "kb-42", title: "VPN guide" }])),
+);
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+test("lists documents from the API", async () => {
+  renderApp("/documents");                 // router + query client
+  expect(await screen.findByText("VPN guide")).toBeInTheDocument();
+});
+test("redirects to sign-in without a token", async () => {
+  renderApp("/chat");
+  expect(await screen.findByRole("heading",
+    { name: "Sign in" })).toBeVisible();
+});
+22 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Testing a streamed response
+DAY 9 · TESTING
+Controlled stream
+The test decides when each
+token arrives.
+Between tokens
+Assert the partial state.
+Then close
+Or send an error event.
+const enc = new TextEncoder();
+const frame = (event: string, data: object) =>
+  enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+test("renders tokens as they arrive", async () => {
+  let ctrl!: ReadableStreamDefaultController;
+  const body = new ReadableStream({ start: (c) => { ctrl = c; } });
+  server.use(http.post("/api/chat/stream", () => new HttpResponse(body,
+    { headers: { "Content-Type": "text/event-stream" } })));
+  const user = userEvent.setup();
+  renderApp("/chat", { signedIn: true });
+  await user.type(await screen.findByLabelText("Message"), "Hi{Enter}");
+  ctrl.enqueue(frame("token", { text: "The VPN" }));
+  expect(await screen.findByText("The VPN")).toBeInTheDocument();
+  ctrl.enqueue(frame("token", { text: " drops" })); ctrl.close();
+  expect(await screen.findByText("The VPN drops")).toBeInTheDocument();
+});
+23 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Coverage as a gate
+DAY 9 · TESTING
+Thresholds
+The build fails below them.
+Include the app
+Generated files out; real code in.
+A floor, not a goal
+High coverage can still
+miss behaviour.
+// vite.config.ts  (import defineConfig from "vitest/config")
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  test: {
+    environment: "jsdom",
+    setupFiles: ["src/test/setup.ts"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/api/schema.d.ts", "src/main.tsx"],
+      thresholds: {
+        lines: 80, functions: 80, branches: 70, statements: 80,
+      },
+    },
+  },
+});
+// npx vitest run --coverage     fails below any threshold
+24 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Try it 3: test it like a user
+TRY IT 3 · 5 MINUTES
+TASK
+Add MSW to the playground and write three tests: the
+documents list, the guard redirect, and a token-by-
+token stream.
+DONE WHEN
+All three pass with onUnhandledRequest: "error" , and
+coverage runs with thresholds.
+PAUSE
+Which branch did coverage show you had never tested?
+01 test/server.ts  and test/setup.ts
+02 renderApp(path)  with a memory router
+03 List test with findByText
+04 Guard test: /chat  to sign-in
+05 Controlled stream test; then --coverage
+25 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Repo task: route and guard the Atlas client
+REPO TASK · VS CODE · 15 MINUTES
+TASK
+Add routes, a sign-in page and a bearer-token interceptor to
+the Atlas client, with chat behind a guard.
+DONE WHEN
+/chat  redirects without a token, deep links work in dev, and
+MSW tests cover both.
+IF YOU FINISH
+Show the signed-in user and a Sign out button in the header.
+01 git switch -c day9/ship
+02 router.tsx : AppShell , pages, RequireAuth
+03 auth/ : token in memory, api.use  interceptor
+04 Same header in streamTransport
+05 test/ : MSW server and renderApp
+06 Guard and documents tests green; commit
+26 · React and Full-Stack · Day 9 · Production front end and packaging
+
+04
+Accessibility
+
+Semantics first
+DAY 9 · ACCESSIBILITY
+YOU NEED USE NOT
+A button <button> <div onClick>
+Navigation <nav>  and <Link> Click handlers on spans
+Page structure <header> , <main> , one <h1> , headings in order Styled divs only
+A form field A <label>  for every input A placeholder as the label
+An icon-only control aria-label="Stop" An unlabelled icon
+State aria-pressed , aria-expanded , aria-current Colour alone
+RULE Use the native element first. Add ARIA only where HTML has no element for the job.
+28 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Focus management
+DAY 9 · ACCESSIBILITY
+Route change
+Move focus to the new
+page heading.
+Skip link
+Jump past the header.
+After actions
+Focus goes somewhere useful.
+export function AppShell() {
+  const { pathname } = useLocation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();              // announces the new page
+  }, [pathname]);
+  return (
+    <>
+      <a href="#main" className="skip-link">Skip to content</a>
+      <Header />
+      <main id="main">
+        <h1 ref={heading} tabIndex={-1}>{usePageTitle()}</h1>
+        <Outlet />
+      </main>
+    </>
+  );
+}
+29 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Keyboard paths
+DAY 9 · ACCESSIBILITY
+01
+Everything reachable
+Every action works with Tab, Enter
+and Space.
+02
+Visible focus
+A clear focus ring, never outline:
+none  alone.
+03
+Logical order
+Tab follows reading order. No
+positive tabIndex .
+04
+Chat keys
+Enter sends, Shift+Enter adds a line,
+Escape stops a stream.
+05
+Focus returns
+After send, to the input. After a dialog, to
+its opener.
+06
+No traps
+Tab can always leave, except inside an
+open modal.
+30 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Live regions for streamed content
+DAY 9 · ACCESSIBILITY
+ANNOUNCES EVERY TOKEN, OR NOTHING
+<div aria-live="polite">
+  {answer}
+</div>
+// re-announces as it grows:
+// "The", "The VPN", "The VPN drops"
+// or stays silent if the region
+// appeared with its first text
+STATUS SPEAKS; THE ANSWER WAITS
+<p role="status">{STATUS_LINE[status]}</p>
+<div aria-label="Answer"
+  aria-busy={status === "streaming"}>
+  {answer}
+</div>
+<button onClick={stop}
+  aria-keyshortcuts="Escape">Stop</button>
+// "Writing answer…", then "Answer ready"
+RULE Announce changes of state, not every token. Keep the region in the page before its
+text changes.
+31 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Accessibility in tests
+DAY 9 · ACCESSIBILITY
+axe
+Checks names, roles, labels,
+ARIA rules.
+In jsdom
+No layout: contrast needs a browser.
+Plus a listen
+Tools find only part of the problems.
+import { axe } from "vitest-axe";
+import * as matchers from "vitest-axe/matchers";
+expect.extend(matchers);                     // in test/setup.ts
+test("chat page has no axe violations", async () => {
+  const { container } = renderApp("/chat", { signedIn: true });
+  await screen.findByLabelText("Message");
+  expect(await axe(container)).toHaveNoViolations();
+});
+test("status line is a live region from the start", async () => {
+  renderApp("/chat", { signedIn: true });
+  const status = await screen.findByRole("status");
+  expect(status).toBeEmptyDOMElement();       // mounted, waiting
+});
+32 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Try it 4: make it accessible
+TRY IT 4 · 5 MINUTES
+TASK
+Fix focus on route change, add the status live region, and
+add an axe test to two pages.
+DONE WHEN
+Keyboard-only: sign in, ask, stop. axe passes, and a screen
+reader says “Writing answer…” then “Answer ready”.
+PAUSE
+What did the screen reader say that surprised you?
+01 Skip link and focus on the page h1
+02 role="status"  mounted empty
+03 aria-busy  on the answer; Escape stops
+04 axe tests for /documents  and /chat
+05 Mouse away: complete the main task
+33 · React and Full-Stack · Day 9 · Production front end and packaging
+
+05
+Build and containers
+
+Build and environment config
+DAY 9 · BUILD AND CONTAINERS
+SETTING WHEN IT IS READ USE FOR
+VITE_*  in .env.production At build time: baked into the JavaScript Public flags only
+A relative /api  base URL Never: same origin The default when served together
+/config.json  fetched at start At runtime One image for every environment
+LLM keys and secrets On the server only The API container, never the bundle
+vite build --mode staging At build time, from .env.staging A separate build per mode
+RULE Build once, deploy everywhere: keep environment-specific values out of the bundle.
+35 · React and Full-Stack · Day 9 · Production front end and packaging
+
+A multi-stage image for the SPA
+DAY 9 · BUILD AND CONTAINERS
+Stage 1
+Node builds dist/ .
+Stage 2
+nginx serves it; no Node shipped.
+Layer cache
+Dependencies before source.
+# web/Dockerfile · stage 1: build the SPA
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci                          # cached until the lockfile changes
+COPY . .
+RUN npm run build                   # tsc -b && vite build → dist/
+# stage 2: static files only
+FROM nginx:1.27-alpine
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 80
+# web/.dockerignore:  node_modules  dist  .env*
+36 · React and Full-Stack · Day 9 · Production front end and packaging
+
+nginx: files, API proxy and deep links
+DAY 9 · BUILD AND CONTAINERS
+/api/
+Proxied to the API service.
+No buffering
+Tokens pass straight through.
+Fallback
+Unknown paths get index.html .
+server {
+  listen 80;
+  root /usr/share/nginx/html;
+  location /api/ {
+    proxy_pass http://api:8000/;        # "api" is the compose service
+    proxy_buffering off;                # SSE: pass tokens straight on
+    proxy_read_timeout 300s;            # long answers
+  }
+  location /assets/ {                   # hashed file names
+    add_header Cache-Control "public, max-age=31536000, immutable";
+  }
+  location / {
+    try_files $uri /index.html;         # deep links reach the router
+    add_header Cache-Control "no-cache";
+  }
+}
+37 · React and Full-Stack · Day 9 · Production front end and packaging
+
+One compose file, one deployable unit
+DAY 9 · BUILD AND CONTAINERS
+Two services
+The API and the web server.
+One port
+Only nginx is published.
+Same origin
+No CORS in production.
+# compose.yaml at the repo root
+services:
+  api:
+    build: .                        # the Day 4 image
+    env_file: .env                  # LLM keys stay on the server
+    expose: ["8000"]                # reachable inside compose only
+  web:
+    build: ./web                    # nginx + the built SPA
+    ports: ["8080:80"]              # the only published port
+    depends_on: [api]
+# docker compose up --build
+# open http://localhost:8080
+38 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Try it 5: ship it in a container
+TRY IT 5 · 5 MINUTES
+TASK
+Containerize the playground with nginx and run it with a
+small API from one compose file.
+DONE WHEN
+Refreshing a deep link works on :8080 , and a streamed
+answer arrives token by token through nginx.
+PAUSE
+What broke first when you moved from the dev server to
+the container?
+01 Dockerfile  and nginx.conf
+02 docker build -t playground-web .
+03 compose.yaml  with Try it 5’s stream API
+04 docker compose up --build
+05 Refresh a deep link; stream an answer
+39 · React and Full-Stack · Day 9 · Production front end and packaging
+
+06
+Lab 9, A9 and the Atlas increment
+
+Lab 9: Ship the App
+LAB 9 · HANDS-ON
+GOAL
+Route, guard, code-split, test and containerize the
+Atlas client, served behind the FastAPI service as one
+deployable unit.
+FLOW
+First tests green, then the hidden tests and a debrief.
+STACK
+React Router · Vitest · RTL · MSW · vitest-axe · Docker
+Compose · nginx
+01 Clone the starter; npm install ; npm test
+02 Routes, RequireAuth , interceptor
+03 Lazy chat route under a size budget
+04 Integration, stream and axe tests
+05 Dockerfile  and nginx.conf
+06 docker compose up --build ; check :8080
+41 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Lab 9: tests check behaviour
+LAB 9 · HANDS-ON
+GUARDED ROUTES
+test("chat needs a token", async () => {
+  renderApp("/chat");
+  expect(await screen.findByRole(
+    "heading", { name: "Sign in" }))
+    .toBeVisible();
+});
+test("returns after sign-in", async () => {
+  const user = userEvent.setup();
+  renderApp("/chat");
+  await signIn(user);
+  expect(await screen.findByLabelText(
+    "Message")).toBeVisible();
+});
+ACCESSIBILITY
+test("no axe violations", async () => {
+  const { container } =
+    renderApp("/documents");
+  await screen.findByText("VPN guide");
+  expect(await axe(container))
+    .toHaveNoViolations();
+});
+test("status is a live region", async () => {
+  renderApp("/chat", { signedIn: true });
+  expect(await screen.findByRole("status"))
+    .toBeInTheDocument();
+});
+42 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Lab 9 debrief: where runs usually fail
+LAB 9 · HANDS-ON
+CHECK COMMON FAILURE FIX
+Deep links Refresh on /documents/kb-42  gives 404 try_files $uri /index.html
+Guard Sign-in returns to /login , or Back loops Navigate to state.from  with replace
+Expired token A 401 leaves a broken page Interceptor clears the token and redirects
+Lazy route A blank screen while the chunk loads A Suspense  fallback per route
+Stream in Docker All tokens arrive at once proxy_buffering off
+Tests Real network calls, flaky results MSW with onUnhandledRequest: "error"
+43 · React and Full-Stack · Day 9 · Production front end and packaging
+
+A9: bring a failing quality gate to green
+A9 · SOLO, GRADED
+TASK
+Bring a failing quality gate to green: bundle budget,
+accessibility audit (including the live streaming region) and
+test coverage.
+RULE
+Without changing the feature set. Hidden tests check every
+feature still works.
+SUBMIT
+Solo work, by PR.
+01 Run npm run size , npm test  and coverage
+02 Bundle: find the heavy import in the visualizer
+03 Split or lazy-load it; never remove it
+04 Accessibility: names, focus and the live region
+05 Coverage: test the untested branches
+06 No threshold changes or exclusions; open the PR
+44 · React and Full-Stack · Day 9 · Production front end and packaging
+
+A9: the three gates
+A9 · SOLO, GRADED
+GATE TYPICAL CAUSE FIX THAT KEEPS THE FEATURE
+Bundle budget A Markdown or syntax-highlighting library in the entry chunk Lazy-load the answer renderer
+Bundle budget import _ from "lodash" Import the one function, or use native code
+Accessibility Icon buttons with no accessible name aria-label , or visible text
+Accessibility aria-live  on the streaming answer role="status"  for state; aria-busy  on the answer
+Coverage Error and abort branches never run MSW handlers for 4xx, 5xx and mid-stream errors
+Coverage Files excluded to pass Not allowed: test them
+45 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Atlas full-stack v1: what changes
+ATLAS COPILOT · EVOLVING PROJECT
+Root
+One compose file for both services.
+web/
+Image, nginx, budgets, tests.
+src/
+Router, auth, pages.
+atlas-copilot/
+├── compose.yaml              # api + web, one deployable unit
+├── Dockerfile                # the API image (Day 4)
+├── src/atlas/api/auth.py     # bearer check on documents and chat
+└── web/
+    ├── Dockerfile            # node build, then nginx
+    ├── nginx.conf            # static files, /api proxy, SPA fallback
+    ├── package.json          # + size-limit budget
+    ├── vite.config.ts        # + coverage thresholds
+    └── src/
+        ├── router.tsx        # routes, RequireAuth, lazy pages
+        ├── auth/             # AuthProvider, token, interceptor
+        ├── pages/            # Home, Documents, Document, Chat, Login
+        ├── test/             # setup, MSW server, renderApp
+        └── api/ chat/ components/    # Days 6 to 8
+46 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Atlas task: ship full-stack v1
+ATLAS TASK · VS CODE · 30 MINUTES
+TASK
+A routed, auth-guarded, tested, accessible client,
+containerized and served with the FastAPI back end from
+one compose file.
+DONE WHEN
+docker compose up --build  serves Atlas on :8080;
+deep links, sign-in, streaming and Stop work; gates green;
+PR open.
+IF YOU FINISH
+An API healthcheck and condition: service_healthy .
+01 Continue on day9/ship
+02 Lazy-load chat and documents; size budget
+03 Focus on route change; status live region
+04 axe, stream and 401 tests; coverage thresholds
+05 web/Dockerfile  and nginx.conf
+06 compose.yaml ; docker compose up --build
+07 Gates green; open the PR
+47 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Quick check
+WRAP-UP
+01
+A refresh on /documents/kb-42
+gives 404 in production. Why?
+02
+The guard hides
+/chat . Is the API safe?
+03
+When does memo  pay off?
+04
+Why not aria-live  on
+the streaming answer?
+05
+Coverage is 92%. Is
+the app well tested?
+06
+Tokens arrive all at once
+behind nginx. What is missing?
+48 · React and Full-Stack · Day 9 · Production front end and packaging
+
+Milestone 2: the Week 2 gate
+MILESTONE 2
+Part 1
+MCQ · 25 questions
+Typed React, correct hook usage, resilient FastAPI integration,
+streaming UI, testing and containers.
+Part 2
+Hands-on build
+A small full-stack task in VS Code, built the way Labs 6 to 9 were.
+PASS MARK 60% or more.
+49 · React and Full-Stack · Day 9 · Production front end and packaging
+
+DAY 9 · PRODUCTION FRONT END AND PACKAGING
+Thank you
+Next: Milestone 2, the Week 2 gate.
+Questions
